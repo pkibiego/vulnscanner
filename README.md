@@ -10,7 +10,7 @@ Runs 10 security checks against any web target:
 |-------|-------------|
 | **HTTP Headers** | Audits security headers: HSTS, CSP, X-Frame-Options, X-Content-Type-Options, X-XSS-Protection, Referrer-Policy, Permissions-Policy, Cache-Control |
 | **SSL/TLS** | Certificate expiry date, issuer, subject, TLS protocol support, HSTS preload readiness |
-| **Common Paths** | Discovers exposed sensitive files: .env, .git, backups, admin panels, config files |
+| **Common Paths** | Discovers exposed sensitive files: .env, .git, backups, admin panels, config files. Supports `--base-path` for subdirectory scanning |
 | **SQL Injection** | Tests URL parameters with common SQL injection payloads (OR 1=1, UNION SELECT, etc.) |
 | **XSS** | Tests URL parameters for reflected cross-site scripting vulnerabilities |
 | **CORS** | Checks for CORS misconfigurations: wildcard origins, origin reflection, credentialed requests |
@@ -44,7 +44,24 @@ python vulnscanner.py https://example.com --timeout 30
 
 # Skip certain checks
 python vulnscanner.py https://example.com --skip-ssl --skip-paths
+
+# Scan a site in a subdirectory (paths probed relative to the subdirectory)
+python vulnscanner.py https://example.org/siteInSub
+
+# Also probe domain root paths for server-level misconfigurations
+python vulnscanner.py https://example.org/siteInSub --base-path root
 ```
+
+### Base Path Flag
+
+The `--base-path` flag controls where the Common Paths check probes for sensitive files:
+
+- **`target`** (default) - Paths probed relative to the given URL
+  - `https://example.org/siteInSub` probes `/siteInSub/.env`, `/siteInSub/admin/`
+  - `https://example.com` probes `/.env`, `/admin/`
+
+- **`root`** - Always probes from the domain root, ignoring the URL path
+  - `https://example.org/siteInSub --base-path root` probes `/.env`, `/admin/`
 
 ### Exit Codes
 
