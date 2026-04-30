@@ -18,13 +18,14 @@ from tqdm import tqdm
 init(autoreset=True)
 
 def print_banner():
-    print(f"""{Fore.CYAN}
+    banner = r"""
   _    _ _  _____ ____   ___   ___ __ _ _ __   ___ _ __
  | |  | | ||_   _/ ___| / __| / __/ _` | '_ \ / _ \ '__|
  | |  | | | |_| |\___ \ \__ \| (_| (_| | | | |  __/ |
   \___/ \___/|_| |___/ |___(_)___\__,_|_| |_|\___|_|
           Web Security Scanner
-{Style.RESET_ALL}""")
+"""
+    print(Fore.CYAN + banner + Style.RESET_ALL)
 
 def main():
     parser = argparse.ArgumentParser(description='VulnScanner - Web Security Scanner')
