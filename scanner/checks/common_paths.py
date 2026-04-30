@@ -66,12 +66,12 @@ COMMON_PATHS = [
 ]
 
 
-def run(target_url, session, verbose=False):
+def run(scan_base, session, verbose=False):
     """Probe common paths for exposed sensitive content."""
     findings = []
 
     # First check robots.txt if available
-    robots_url = urljoin(target_url.rstrip('/') + '/', 'robots.txt')
+    robots_url = urljoin(scan_base, 'robots.txt')
     try:
         robots_resp = session.get(robots_url, timeout=10)
         if robots_resp.status_code == 200:
@@ -86,7 +86,7 @@ def run(target_url, session, verbose=False):
 
     for path in COMMON_PATHS:
         try:
-            url = urljoin(target_url.rstrip('/') + '/', path.lstrip('/'))
+            url = urljoin(scan_base, path.lstrip('/'))
             resp = session.get(url, timeout=10, allow_redirects=True)
 
             if resp.status_code == 200:
@@ -173,9 +173,18 @@ def run(target_url, session, verbose=False):
     return findings
 
 
-def check_common_paths(url, timeout=15):
+def check_common_paths(url, timeout=15, base='target'):
     """Wrapper for vulnscanner.py entry point."""
     import requests
+    from urllib.parse import urlparse
+    
     session = requests.Session()
     session.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'})
-    return run(url, session, verbose=False)
+    
+    if base == 'root':
+        parsed = urlparse(url)
+        scan_base = f"{parsed.scheme}://{parsed.netloc}/"
+    else:
+        scan_base = url.rstrip('/') + '/'
+    
+    return run(scan_base, session, verbose=False)

@@ -34,6 +34,8 @@ def main():
     parser.add_argument('--timeout', type=int, default=15, help='Request timeout in seconds')
     parser.add_argument('--skip-ssl', action='store_true', help='Skip SSL checks')
     parser.add_argument('--skip-paths', action='store_true', help='Skip path discovery')
+    parser.add_argument('--base-path', choices=['root', 'target'], default='target',
+        help='Where to probe common paths: "target" = relative to given URL (default), "root" = domain root')
     args = parser.parse_args()
 
     print_banner()
@@ -59,7 +61,10 @@ def main():
         try:
             if args.verbose:
                 print(f"\n  {Fore.CYAN}[*] Running {name}...{Style.RESET_ALL}")
-            findings = check_func(args.url, timeout=args.timeout)
+            if name == "Common Paths":
+                findings = check_common_paths(args.url, timeout=args.timeout, base=args.base_path)
+            else:
+                findings = check_func(args.url, timeout=args.timeout)
             all_findings.extend(findings)
             if args.verbose and findings:
                 for f in findings:
