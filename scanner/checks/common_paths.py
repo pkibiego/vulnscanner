@@ -1,9 +1,7 @@
 """Common Paths Check - discover exposed sensitive files and directories."""
 
-from collections import namedtuple
 from urllib.parse import urljoin
-
-Finding = namedtuple('Finding', ['severity', 'title', 'description', 'evidence', 'recommendation'])
+from scanner.models import Finding, create_session
 
 # Common sensitive paths to check
 COMMON_PATHS = [
@@ -66,9 +64,23 @@ COMMON_PATHS = [
 ]
 
 
-def run(scan_base, session, verbose=False):
-    """Probe common paths for exposed sensitive content."""
+def run(url_or_base, session, verbose=False, base='target'):
+    """Probe common paths for exposed sensitive content.
+
+    Args:
+        url_or_base: The target URL or scan base.
+        session: Requests session.
+        verbose: Enable verbose output.
+        base: 'target' for path-relative scanning, 'root' for domain root.
+    """
+    from urllib.parse import urlparse
     findings = []
+
+    if base == 'root':
+        parsed = urlparse(url_or_base)
+        scan_base = f"{parsed.scheme}://{parsed.netloc}/"
+    else:
+        scan_base = url_or_base.rstrip('/') + '/'
 
     # First check robots.txt if available
     robots_url = urljoin(scan_base, 'robots.txt')
@@ -175,16 +187,5 @@ def run(scan_base, session, verbose=False):
 
 def check_common_paths(url, timeout=15, base='target'):
     """Wrapper for vulnscanner.py entry point."""
-    import requests
-    from urllib.parse import urlparse
-    
-    session = requests.Session()
-    session.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'})
-    
-    if base == 'root':
-        parsed = urlparse(url)
-        scan_base = f"{parsed.scheme}://{parsed.netloc}/"
-    else:
-        scan_base = url.rstrip('/') + '/'
-    
-    return run(scan_base, session, verbose=False)
+    session = create_session()
+    return run(url, session, verbose=False, base=base)

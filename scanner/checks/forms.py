@@ -1,21 +1,15 @@
 """Form Analysis - analyze forms for security issues."""
 
-from collections import namedtuple
-
-Finding = namedtuple('Finding', ['severity', 'title', 'description', 'evidence', 'recommendation'])
+from scanner.models import Finding, create_session
 
 
-def check_forms(url, timeout=15):
+def run(url, session, verbose=False):
     """Analyze forms on the page for security issues."""
     findings = []
-    import requests
     from bs4 import BeautifulSoup
 
-    session = requests.Session()
-    session.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'})
-
     try:
-        r = session.get(url, timeout=timeout)
+        r = session.get(url, timeout=15)
 
         # Try lxml first, fall back to html.parser
         try:
@@ -185,3 +179,9 @@ def check_forms(url, timeout=15):
         ))
 
     return findings
+
+
+def check_forms(url, timeout=15):
+    """Wrapper for vulnscanner.py entry point."""
+    session = create_session()
+    return run(url, session, verbose=False)

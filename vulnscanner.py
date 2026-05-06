@@ -2,20 +2,24 @@
 """VulnScanner - Web Application Security Scanner"""
 import argparse, sys, json, time, os
 from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from scanner.report import generate_report
-from scanner.checks.headers import check_headers
-from scanner.checks.ssl import check_ssl
-from scanner.checks.common_paths import check_common_paths
-from scanner.checks.sqli import check_sqli
-from scanner.checks.xss import check_xss
-from scanner.checks.cors import check_cors
-from scanner.checks.cookies import check_cookies
-from scanner.checks.info_disclosure import check_info_disclosure
-from scanner.checks.forms import check_forms
+from scanner.models import Finding, create_session
+from scanner.checks import (headers, ssl, common_paths, sqli, xss, cors, cookies,
+                             info_disclosure, forms, open_redirect, lfi_rfi,
+                             command_injection, method_tampering, graphql, jwt,
+                             ssrf, xxe, ssti, cache_poisoning, rate_limiting)
 from colorama import Fore, Style, init
 from tqdm import tqdm
 
 init(autoreset=True)
+
+# Severity color map for verbose output
+SEV_COLOR = {
+    'CRITICAL': Fore.RED, 'HIGH': Fore.LIGHTRED_EX,
+    'MEDIUM': Fore.YELLOW, 'LOW': Fore.LIGHTYELLOW_EX, 'INFO': Fore.BLUE,
+}
+
 
 def print_banner():
     banner = r"""
@@ -27,10 +31,45 @@ def print_banner():
 """
     print(Fore.CYAN + banner + Style.RESET_ALL)
 
+
+def run_check(args, name, check_func):
+    """Run a single check, handling the Common Paths special case."""
+    if name == "Common Paths":
+        return common_paths.run(args.url, create_session(), base=args.base_path)
+    return check_func(args.url, create_session())
+
+
+def output_json(target_url, findings, output_file):
+    """Write findings as JSON."""
+    data = {
+        'target': target_url,
+        'scan_time': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        'total_findings': len(findings),
+        'findings': [
+            {
+                'severity': f.severity,
+                'title': f.title,
+                'description': f.description,
+                'evidence': f.evidence,
+                'recommendation': f.recommendation,
+            }
+            for f in findings
+        ],
+    }
+    with open(output_file, 'w', encoding='utf-8') as f:
+        json.dump(data, f, indent=2)
+
+
 def main():
     parser = argparse.ArgumentParser(description='VulnScanner - Web Security Scanner')
     parser.add_argument('url', help='Target URL (e.g. https://example.com)')
-    parser.add_argument('-o', '--output', help='Output HTML report file')
+    parser.add_argument('-o', '--output', help='Output report file')
+    parser.add_argument('--format', choices=['html', 'json'], default='html',
+                        help='Output format (default: html). Only used with -o.')
+    parser.add_argument('--delay', type=float, default=0,
+                        help='Delay in seconds between individual check modules')
+    parser.add_argument('--workers', type=int, default=4,
+                        help='Number of concurrent check workers (default: 4, set to 1 for sequential)')
     parser.add_argument('-v', '--verbose', action='store_true', help='Verbose output')
     parser.add_argument('--timeout', type=int, default=15, help='Request timeout in seconds')
     parser.add_argument('--skip-ssl', action='store_true', help='Skip SSL checks')
@@ -46,34 +85,72 @@ def main():
     all_findings = []
 
     checks = [
-        ("HTTP Headers", check_headers),
-        ("SSL/TLS", check_ssl),
-        ("Common Paths", check_common_paths),
-        ("CORS", check_cors),
-        ("Cookies", check_cookies),
-        ("Info Disclosure", check_info_disclosure),
-        ("Forms", check_forms),
-        ("SQL Injection", check_sqli),
-        ("XSS", check_xss),
+        ("HTTP Headers", headers.run),
+        ("SSL/TLS", ssl.run),
+        ("Common Paths", common_paths.run),
+        ("CORS", cors.run),
+        ("Cookies", cookies.run),
+        ("Info Disclosure", info_disclosure.run),
+        ("Forms", forms.run),
+        ("SQL Injection", sqli.run),
+        ("XSS", xss.run),
+        ("Open Redirect", open_redirect.run),
+        ("LFI/RFI", lfi_rfi.run),
+        ("Command Injection", command_injection.run),
+        ("HTTP Method Tampering", method_tampering.run),
+        ("GraphQL Introspection", graphql.run),
+        ("JWT Analysis", jwt.run),
+        ("SSRF", ssrf.run),
+        ("XXE", xxe.run),
+        ("SSTI", ssti.run),
+        ("Cache Poisoning", cache_poisoning.run),
+        ("Rate Limiting", rate_limiting.run),
     ]
 
+    # Apply skip flags
+    if args.skip_ssl:
+        checks = [(n, f) for n, f in checks if n != "SSL/TLS"]
+    if args.skip_paths:
+        checks = [(n, f) for n, f in checks if n != "Common Paths"]
+
     check_names = [c[0] for c in checks]
-    for name, check_func in tqdm(checks, desc="Running checks", unit="check"):
-        try:
-            if args.verbose:
-                print(f"\n  {Fore.CYAN}[*] Running {name}...{Style.RESET_ALL}")
-            if name == "Common Paths":
-                findings = check_common_paths(args.url, timeout=args.timeout, base=args.base_path)
-            else:
-                findings = check_func(args.url, timeout=args.timeout)
-            all_findings.extend(findings)
-            if args.verbose and findings:
-                for f in findings:
-                    sev_color = {'CRITICAL': Fore.RED, 'HIGH': Fore.LIGHTRED_EX, 'MEDIUM': Fore.YELLOW, 'LOW': Fore.LIGHTYELLOW_EX, 'INFO': Fore.BLUE}
-                    color = sev_color.get(f.severity, Fore.WHITE)
-                    print(f"    {color}[{f.severity}]{Style.RESET_ALL} {f.title}")
-        except Exception as e:
-            print(f"{Fore.RED}  [!] Error in {name}: {e}{Style.RESET_ALL}")
+
+    if args.workers > 1:
+        # Concurrent execution
+        with ThreadPoolExecutor(max_workers=args.workers) as executor:
+            futures = {
+                executor.submit(run_check, args, name, func): name
+                for name, func in checks
+            }
+            with tqdm(total=len(futures), desc="Running checks", unit="check") as pbar:
+                for future in as_completed(futures):
+                    name = futures[future]
+                    try:
+                        findings = future.result()
+                        all_findings.extend(findings)
+                        if args.verbose and findings:
+                            for f in findings:
+                                color = SEV_COLOR.get(f.severity, Fore.WHITE)
+                                print(f"  {color}[{f.severity}]{Style.RESET_ALL} {f.title}")
+                    except Exception as e:
+                        print(f"{Fore.RED}  [!] Error in {name}: {e}{Style.RESET_ALL}")
+                    pbar.update(1)
+    else:
+        # Sequential execution
+        for name, func in tqdm(checks, desc="Running checks", unit="check"):
+            try:
+                if args.verbose:
+                    print(f"\n  {Fore.CYAN}[*] Running {name}...{Style.RESET_ALL}")
+                findings = run_check(args, name, func)
+                all_findings.extend(findings)
+                if args.verbose and findings:
+                    for f in findings:
+                        color = SEV_COLOR.get(f.severity, Fore.WHITE)
+                        print(f"    {color}[{f.severity}]{Style.RESET_ALL} {f.title}")
+            except Exception as e:
+                print(f"{Fore.RED}  [!] Error in {name}: {e}{Style.RESET_ALL}")
+            if args.delay > 0:
+                time.sleep(args.delay)
 
     # Summary
     sev_count = {'CRITICAL': 0, 'HIGH': 0, 'MEDIUM': 0, 'LOW': 0, 'INFO': 0}
@@ -90,15 +167,19 @@ def main():
     print(f"  {Fore.BLUE}Info: {sev_count.get('INFO', 0)}{Style.RESET_ALL}")
 
     if args.output:
-        generate_report(args.url, all_findings, args.output)
+        if args.format == 'json':
+            output_json(args.url, all_findings, args.output)
+        else:
+            generate_report(args.url, all_findings, args.output)
         print(f"\n{Fore.GREEN}Report saved to: {args.output}{Style.RESET_ALL}")
-    
+
     # Return exit code based on findings
     if sev_count.get('CRITICAL', 0) > 0:
         sys.exit(2)
     elif sev_count.get('HIGH', 0) > 0:
         sys.exit(1)
     sys.exit(0)
+
 
 if __name__ == '__main__':
     main()

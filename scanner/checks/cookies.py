@@ -1,21 +1,14 @@
 """Cookie Security Check - audit cookies for security flags and attributes."""
 
-from collections import namedtuple
-
-Finding = namedtuple('Finding', ['severity', 'title', 'description', 'evidence', 'recommendation'])
+from scanner.models import Finding, create_session
 
 
-def check_cookies(url, timeout=15):
+def run(url, session, verbose=False):
     """Check cookies set by the target for security attributes."""
     findings = []
-    import requests
-    from datetime import datetime, timezone
-
-    session = requests.Session()
-    session.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'})
 
     try:
-        r = session.get(url, timeout=timeout)
+        r = session.get(url, timeout=15)
 
         if not session.cookies:
             findings.append(Finding(
@@ -111,3 +104,9 @@ def check_cookies(url, timeout=15):
         ))
 
     return findings
+
+
+def check_cookies(url, timeout=15):
+    """Wrapper for vulnscanner.py entry point."""
+    session = create_session()
+    return run(url, session, verbose=False)

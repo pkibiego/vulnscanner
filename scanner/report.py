@@ -2,6 +2,71 @@
 
 from datetime import datetime
 
+# Category classification based on finding title keywords
+CATEGORY_RULES = [
+    ('Server Configuration', ['HSTS', 'CSP', 'X-Frame-Options', 'X-Content-Type-Options',
+                               'X-XSS-Protection', 'Referrer-Policy', 'Permissions-Policy',
+                               'Cache-Control', 'Server header', 'Non-HTTPS', 'TLS',
+                               'SSL', 'Certificate', 'HSTS Preload']),
+    ('Access Control', ['CORS', 'Directory Listing', 'Admin Interface', 'Admin path',
+                         'Restricted Path', 'HTTP method', 'Method Tampering',
+                         'Rate Limiting']),
+    ('Authentication & Session Mgmt', ['Cookie', 'JWT', 'CSRF', 'Login', 'autocomplete',
+                                        'SameSite', 'HttpOnly', 'Secure flag']),
+    ('Information Disclosure', ['Server version', 'Technology disclosure', 'Email address',
+                                 'HTML comment', 'IP address', 'Error message', 'Stack trace',
+                                 'Proxy information', 'JSON response', 'robots.txt',
+                                 '.htaccess', 'Cross-Domain Policy', 'phpinfo']),
+    ('Input Validation', ['SQL Injection', 'XSS', 'Open Redirect', 'LFI', 'RFI',
+                           'Command Injection', 'SSRF', 'XXE', 'SSTI', 'File Inclusion',
+                           'Template Injection', 'path traversal']),
+    ('File & Path Exposure', ['.env', 'Git Repository', 'Backup File', 'Accessible Path',
+                               '.git', 'wp-config', '.svn', '.DS_Store']),
+    ('Other', []),  # catch-all
+]
+
+
+def _classify_finding(title):
+    """Assign a category to a finding based on its title."""
+    title_lower = title.lower()
+    for category, keywords in CATEGORY_RULES:
+        if category == 'Other':
+            continue
+        if any(kw.lower() in title_lower for kw in keywords):
+            return category
+    return 'Other'
+
+
+def _build_category_summary(findings):
+    """Build HTML for the category breakdown."""
+    from collections import Counter
+    categories = Counter()
+    for f in findings:
+        categories[_classify_finding(f.title)] += 1
+
+    rows = ''
+    for cat, _ in CATEGORY_RULES:
+        count = categories.get(cat, 0)
+        if count == 0 and cat == 'Other':
+            continue
+        rows += f'''
+        <div class="stat-row">
+            <span class="stat-label">{cat}</span>
+            <div class="stat-bar-bg">
+                <div class="stat-bar-fill" style="width: {max(5, count / max(categories.values() or [1]) * 100)}%; background: #58a6ff;"></div>
+            </div>
+            <span class="stat-count">{count}</span>
+        </div>'''
+
+    if not rows:
+        return ''
+
+    return f'''
+    <div style="background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; margin-bottom: 30px;">
+        <h3 style="color: #8b949e; margin-bottom: 10px;">Findings by Category</h3>
+        {rows}
+    </div>'''
+
 
 def generate_report(target_url, findings, output_file):
     """Generate a professional dark-themed HTML report."""
@@ -276,6 +341,8 @@ def generate_report(target_url, findings, output_file):
             <div style="background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; margin-bottom: 30px;">
                 {severity_bars}
             </div>
+
+            {_build_category_summary(sorted_findings)}
         </section>
 
         <!-- Table of Contents -->

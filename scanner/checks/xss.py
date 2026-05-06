@@ -1,17 +1,13 @@
 """XSS Check - test URL parameters for reflected cross-site scripting."""
 
-from collections import namedtuple
 from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
+import requests
+from scanner.models import Finding, create_session
 
-Finding = namedtuple('Finding', ['severity', 'title', 'description', 'evidence', 'recommendation'])
 
-
-def check_xss(url, timeout=15):
+def run(url, session, verbose=False):
     """Test URL query parameters for reflected XSS vulnerabilities."""
     findings = []
-    import requests
-    session = requests.Session()
-    session.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'})
 
     payloads = [
         '<script>alert(1)</script>',
@@ -35,7 +31,7 @@ def check_xss(url, timeout=15):
                 test_params[param] = [payload]
                 new_query = urlencode(test_params, doseq=True)
                 test_url = urlunparse(parsed._replace(query=new_query))
-                r = session.get(test_url, timeout=timeout)
+                r = session.get(test_url, timeout=15)
                 if payload in r.text or payload.lower() in r.text:
                     findings.append(Finding(
                         'HIGH',
@@ -46,12 +42,12 @@ def check_xss(url, timeout=15):
                         'Use context-appropriate output encoding. Implement Content-Security-Policy header.'
                     ))
                     break
-            except:
+            except requests.RequestException:
                 continue
 
     # Check for form-based XSS (inputs that echo back)
     try:
-        r = session.get(url, timeout=timeout)
+        r = session.get(url, timeout=15)
         from urllib.parse import urljoin
         text = r.text.lower()
         # Quick check: if the page has forms with GET method, test their inputs
@@ -63,7 +59,13 @@ def check_xss(url, timeout=15):
                 'URL: ' + url,
                 'Manually test all form inputs for XSS. Ensure output encoding and CSP are configured.'
             ))
-    except:
+    except requests.RequestException:
         pass
 
     return findings
+
+
+def check_xss(url, timeout=15):
+    """Wrapper for vulnscanner.py entry point."""
+    session = create_session()
+    return run(url, session, verbose=False)
