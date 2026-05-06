@@ -1,19 +1,15 @@
 """CORS Check - test for insecure Cross-Origin Resource Sharing configuration."""
 
-from collections import namedtuple
+import requests
+from scanner.models import Finding, create_session
 
-Finding = namedtuple('Finding', ['severity', 'title', 'description', 'evidence', 'recommendation'])
 
-
-def check_cors(url, timeout=15):
+def run(url, session, verbose=False):
     """Test CORS configuration for insecure policies."""
     findings = []
-    import requests
-    session = requests.Session()
-    session.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', 'Origin': 'https://evil.com'})
 
     try:
-        r = session.get(url, timeout=timeout)
+        r = session.get(url, timeout=15)
         acao = r.headers.get('Access-Control-Allow-Origin', '')
         acac = r.headers.get('Access-Control-Allow-Credentials', '')
         acm = r.headers.get('Access-Control-Allow-Methods', '')
@@ -80,18 +76,17 @@ def check_cors(url, timeout=15):
                     'Restrict CORS methods to only those needed (typically GET, POST).'
                 ))
 
-    except:
+    except requests.RequestException:
         pass
 
     # Test preflight (OPTIONS request)
-    session2 = requests.Session()
+    session2 = create_session()
     session2.headers.update({
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
         'Origin': 'https://malicious-site.com',
         'Access-Control-Request-Method': 'GET',
     })
     try:
-        r = session2.options(url, timeout=timeout)
+        r = session2.options(url, timeout=15)
         acao = r.headers.get('Access-Control-Allow-Origin', '')
         if acao and acao != '*':
             findings.append(Finding(
@@ -102,7 +97,14 @@ def check_cors(url, timeout=15):
                 f'Origin sent: https://malicious-site.com\nResponse: {acao}',
                 'Ensure the CORS preflight validates the Origin header.'
             ))
-    except:
+    except requests.RequestException:
         pass
 
     return findings
+
+
+def check_cors(url, timeout=15):
+    """Wrapper for vulnscanner.py entry point."""
+    session = create_session()
+    session.headers.update({'Origin': 'https://evil.com'})
+    return run(url, session, verbose=False)

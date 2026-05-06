@@ -1,20 +1,16 @@
 """Information Disclosure Check - identify data leaks in responses."""
 
-from collections import namedtuple
 import re
+import requests
+from scanner.models import Finding, create_session
 
-Finding = namedtuple('Finding', ['severity', 'title', 'description', 'evidence', 'recommendation'])
 
-
-def check_info_disclosure(url, timeout=15):
+def run(url, session, verbose=False):
     """Scan responses for leaked sensitive information."""
     findings = []
-    import requests
-    session = requests.Session()
-    session.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'})
 
     try:
-        r = session.get(url, timeout=timeout)
+        r = session.get(url, timeout=15)
 
         # -- Header disclosures --
 
@@ -172,7 +168,7 @@ def check_info_disclosure(url, timeout=15):
     for d in common_dirs:
         try:
             test_url = url.rstrip('/') + d
-            r2 = session.get(test_url, timeout=timeout)
+            r2 = session.get(test_url, timeout=15)
             if 'Index of' in r2.text or 'Directory listing' in r2.text:
                 findings.append(Finding(
                     'HIGH',
@@ -183,7 +179,14 @@ def check_info_disclosure(url, timeout=15):
                     'Disable directory listing in your web server configuration.'
                 ))
                 break
-        except:
+        except requests.RequestException:
             continue
 
     return findings
+
+
+def check_info_disclosure(url, timeout=15):
+    """Wrapper for vulnscanner.py entry point."""
+    session = create_session()
+    return run(url, session, verbose=False)
+

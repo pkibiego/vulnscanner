@@ -1,17 +1,13 @@
 """SQL Injection Check - test URL parameters with SQL injection payloads."""
 
-from collections import namedtuple
 from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
+import requests
+from scanner.models import Finding, create_session
 
-Finding = namedtuple('Finding', ['severity', 'title', 'description', 'evidence', 'recommendation'])
 
-
-def check_sqli(url, timeout=15):
+def run(url, session, verbose=False):
     """Test URL query parameters for SQL injection vulnerabilities."""
     findings = []
-    import requests
-    session = requests.Session()
-    session.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'})
 
     payloads = [
         "' OR 1=1 --",
@@ -44,7 +40,7 @@ def check_sqli(url, timeout=15):
                 test_params[param] = [payload]
                 new_query = urlencode(test_params, doseq=True)
                 test_url = urlunparse(parsed._replace(query=new_query))
-                r = session.get(test_url, timeout=timeout)
+                r = session.get(test_url, timeout=15)
                 body = r.text.lower()
                 if any(indicator in body for indicator in error_indicators):
                     findings.append(Finding(
@@ -56,14 +52,14 @@ def check_sqli(url, timeout=15):
                         'Use parameterized queries or prepared statements. Validate and sanitize all inputs.'
                     ))
                     break
-            except:
+            except requests.RequestException:
                 continue
 
     # Test URL path injection
     for payload in ["'", '"', "';"]:
         try:
             test_url = url.rstrip('/') + payload
-            r = session.get(test_url, timeout=timeout)
+            r = session.get(test_url, timeout=15)
             if any(indicator in r.text.lower() for indicator in error_indicators):
                 findings.append(Finding(
                     'HIGH',
@@ -73,7 +69,13 @@ def check_sqli(url, timeout=15):
                     'Use parameterized queries or prepared statements.'
                 ))
                 break
-        except:
+        except requests.RequestException:
             continue
 
     return findings
+
+
+def check_sqli(url, timeout=15):
+    """Wrapper for vulnscanner.py entry point."""
+    session = create_session()
+    return run(url, session, verbose=False)

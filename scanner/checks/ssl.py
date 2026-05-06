@@ -1,11 +1,9 @@
 """SSL/TLS Check - analyze certificate and protocol security."""
 
-from collections import namedtuple
 import ssl
 import socket
 from datetime import datetime, timezone
-
-Finding = namedtuple('Finding', ['severity', 'title', 'description', 'evidence', 'recommendation'])
+from scanner.models import Finding, create_session
 
 
 def run(target_url, session, verbose=False):
@@ -164,7 +162,5 @@ def run(target_url, session, verbose=False):
 
 def check_ssl(url, timeout=15):
     """Wrapper for vulnscanner.py entry point."""
-    import requests
-    session = requests.Session()
-    session.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'})
+    session = create_session()
     return run(url, session, verbose=False)
