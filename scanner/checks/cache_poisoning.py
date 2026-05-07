@@ -1,5 +1,7 @@
 """Cache Poisoning Check - detect web cache poisoning opportunities."""
 
+from urllib.parse import urlparse
+
 import requests
 from scanner.models import Finding, create_session
 
@@ -81,7 +83,7 @@ def run(url, session, verbose=False):
                 pass
 
     # Test for cache key injection via query params
-    parsed = __import__('urllib.parse').urlparse(url)
+    parsed = urlparse(url)
     if parsed.query:
         try:
             test_url = url + '&__cachebuster=test123'
